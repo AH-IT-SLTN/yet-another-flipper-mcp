@@ -1,0 +1,38 @@
+# yet-another-flipper-mcp configuration.
+# Copy to ~/.config/flipper-mcp/config.toml, or pass with --config <path>.
+# Every field has a default; omit what you don't need. Environment variables
+# override individual fields (see README).
+
+[flipper]
+# Connection transport: "auto" (USB, then BLE), "usb", or "ble".
+transport = "auto"
+# USB device path. Empty = auto-detect the Flipper port.
+#   macOS: /dev/cu.usbmodemXXXX   Linux: /dev/ttyACM0   Windows: COM4
+port = ""
+# BLE device id or exact advertised name. Empty = first Flipper found.
+device = ""
+# Per-call RPC timeout, in seconds.
+timeout_secs = 30
+
+[marauder]
+# Enable Marauder bridge tools (needs marauder_bridge.fap on the device).
+# Marauder tools land in a follow-up build; this flag is reserved.
+enabled = false
+
+# OpenAI-compatible endpoint used ONLY by the server's own generation and
+# vision tools (payload synthesis, device identification). The orchestrating
+# model lives in your MCP client (Claude Desktop, Open WebUI); this key is not
+# used for ordinary tool calls. Point base_url at OpenAI, a local model, or
+# Open WebUI's own API.
+[openai]
+base_url = "https://api.openai.com/v1"
+api_key = ""
+model = "gpt-4o-mini"
+
+[safety]
+# Refuse any tool above Low risk — no writes, transmits, or execution.
+read_only = false
+# Allow High-risk tools (active TX, tag writes, script execution).
+allow_high = false
+# Allow Critical-risk tools (brute-force, destructive).
+allow_critical = false

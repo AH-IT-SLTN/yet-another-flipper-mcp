@@ -1,0 +1,14 @@
+yet-another-flipper-mcp
+=======================
+
+This project builds on the FlipperHero CLI, which provides the Flipper Zero
+RPC transport layer (crates flipper-core, flipper-usb, flipper-ble, genproto,
+flipper-cli) and the Marauder Bridge firmware under firmware/.
+
+  FlipperHero CLI — https://github.com/flipper-hero/cli
+  Copyright (c) FlipperHero contributors
+  Licensed under the MIT License (see LICENSE-flipper-hero-cli).
+
+The crate flipper-mcp, the configuration, risk-gate, OpenAI-compatible
+generation layer and MCP server in this repository are additions on top of
+that base, licensed under the MIT License (see LICENSE).
