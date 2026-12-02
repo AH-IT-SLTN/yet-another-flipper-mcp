@@ -4,6 +4,7 @@
 //!   1. `--config <path>` on the command line
 //!   2. `$FLIPPER_MCP_CONFIG`
 //!   3. `~/.config/flipper-mcp/config.toml`
+//!   4. the platform config dir (e.g. ~/Library/Application Support on macOS)
 //! A missing file is not an error — defaults apply, and environment
 //! variables still override individual fields.
 
@@ -138,14 +139,9 @@ impl Config {
     /// Load from an explicit path or the default locations, then layer env
     /// overrides on top.
     pub fn load(explicit: Option<&Path>) -> anyhow::Result<Self> {
-        let path = explicit
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("FLIPPER_MCP_CONFIG").map(PathBuf::from))
-            .or_else(default_config_path);
-
-        let mut config = match &path {
+        let mut config = match source_path(explicit) {
             Some(p) if p.exists() => {
-                let text = std::fs::read_to_string(p)
+                let text = std::fs::read_to_string(&p)
                     .map_err(|e| anyhow::anyhow!("reading {}: {e}", p.display()))?;
                 toml::from_str(&text)
                     .map_err(|e| anyhow::anyhow!("parsing {}: {e}", p.display()))?
@@ -192,6 +188,32 @@ impl Config {
     }
 }
 
-fn default_config_path() -> Option<PathBuf> {
-    dirs::config_dir().map(|d| d.join("flipper-mcp").join("config.toml"))
+/// The config file that will actually be loaded: an explicit `--config`, then
+/// `$FLIPPER_MCP_CONFIG`, then the first existing default candidate. Returns
+/// `None` when no file is found (defaults apply).
+pub fn source_path(explicit: Option<&Path>) -> Option<PathBuf> {
+    if let Some(p) = explicit {
+        return Some(p.to_path_buf());
+    }
+    if let Some(v) = std::env::var_os("FLIPPER_MCP_CONFIG") {
+        return Some(PathBuf::from(v));
+    }
+    default_config_candidates().into_iter().find(|p| p.exists())
+}
+
+/// Default locations, in priority order. `~/.config/flipper-mcp/config.toml`
+/// comes first (what most CLIs use and what docs point to, on every OS),
+/// then the platform config dir (e.g. ~/Library/Application Support on macOS).
+fn default_config_candidates() -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    if let Some(home) = dirs::home_dir() {
+        paths.push(home.join(".config").join("flipper-mcp").join("config.toml"));
+    }
+    if let Some(cfg) = dirs::config_dir() {
+        let p = cfg.join("flipper-mcp").join("config.toml");
+        if !paths.contains(&p) {
+            paths.push(p);
+        }
+    }
+    paths
 }

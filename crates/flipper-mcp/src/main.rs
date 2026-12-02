@@ -68,6 +68,11 @@ async fn main() -> anyhow::Result<()> {
             http::run(tools, addr, token).await
         }
         Command::ConfigCheck => {
+            match config::source_path(cli.config.as_deref()) {
+                Some(p) if p.exists() => println!("config file : {}", p.display()),
+                Some(p) => println!("config file : {} (not found — using defaults)", p.display()),
+                None => println!("config file : (none found — using defaults)"),
+            }
             println!("transport   : {}", config.flipper.transport);
             println!("port        : {}", display(&config.flipper.port));
             println!("device      : {}", display(&config.flipper.device));
