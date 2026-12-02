@@ -3,6 +3,8 @@
 
 mod config;
 mod connect;
+mod http;
+mod marauder;
 mod safety;
 mod server;
 mod tools;
@@ -34,6 +36,12 @@ struct Cli {
 enum Command {
     /// Run the MCP server over stdio.
     Mcp,
+    /// Run the MCP server over Streamable HTTP (POST /mcp).
+    Http {
+        /// Address to bind, e.g. 127.0.0.1:8000 (overrides config).
+        #[arg(long)]
+        bind: Option<String>,
+    },
     /// Print the effective configuration and exit.
     ConfigCheck,
     /// List the tools this server exposes, with their risk tiers.
@@ -53,12 +61,27 @@ async fn main() -> anyhow::Result<()> {
             let tools = Tools::new(config);
             server::run(tools).await
         }
+        Command::Http { bind } => {
+            let addr = bind.unwrap_or_else(|| config.http.bind.clone());
+            let token = config.http.token.clone();
+            let tools = Tools::new(config);
+            http::run(tools, addr, token).await
+        }
         Command::ConfigCheck => {
             println!("transport   : {}", config.flipper.transport);
             println!("port        : {}", display(&config.flipper.port));
             println!("device      : {}", display(&config.flipper.device));
             println!("timeout     : {}s", config.flipper.timeout_secs);
             println!("marauder    : {}", config.marauder.enabled);
+            println!("http bind   : {}", config.http.bind);
+            println!(
+                "http token  : {}",
+                if config.http.token.is_empty() {
+                    "(unset)"
+                } else {
+                    "(set)"
+                }
+            );
             println!("openai url  : {}", config.openai.base_url);
             println!("openai model: {}", config.openai.model);
             println!(
@@ -75,7 +98,7 @@ async fn main() -> anyhow::Result<()> {
             Ok(())
         }
         Command::Tools => {
-            for d in tools::tool_defs() {
+            for d in tools::all_tool_defs() {
                 println!("{:<22} [{}]  {}", d.name, d.risk.label(), d.description);
             }
             Ok(())

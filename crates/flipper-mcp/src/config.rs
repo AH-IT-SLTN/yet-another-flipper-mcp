@@ -19,6 +19,27 @@ pub struct Config {
     pub marauder: Marauder,
     pub openai: OpenAi,
     pub safety: Safety,
+    pub http: Http,
+}
+
+/// Streamable HTTP transport (for Open WebUI's Tether HTTP option and other
+/// networked MCP clients). Only used by the `http` subcommand.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct Http {
+    pub bind: String,
+    /// Optional bearer token. When set, every request must carry
+    /// `Authorization: Bearer <token>`.
+    pub token: String,
+}
+
+impl Default for Http {
+    fn default() -> Self {
+        Self {
+            bind: "127.0.0.1:8000".into(),
+            token: String::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -108,6 +129,7 @@ impl Default for Config {
             marauder: Marauder::default(),
             openai: OpenAi::default(),
             safety: Safety::default(),
+            http: Http::default(),
         }
     }
 }
@@ -156,6 +178,12 @@ impl Config {
         }
         if std::env::var("FLIPPER_MCP_ALLOW_CRITICAL").is_ok() {
             self.safety.allow_critical = true;
+        }
+        if let Ok(v) = std::env::var("FLIPPER_MCP_HTTP_BIND") {
+            self.http.bind = v;
+        }
+        if let Ok(v) = std::env::var("FLIPPER_MCP_HTTP_TOKEN") {
+            self.http.token = v;
         }
     }
 

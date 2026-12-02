@@ -13,6 +13,7 @@ use tokio::sync::Mutex;
 
 use crate::config::Config;
 use crate::connect::{ConnectOptions, Link};
+use crate::marauder::{self, Action};
 use crate::safety::{self, Risk};
 
 /// A tool as advertised to MCP clients.
@@ -67,13 +68,34 @@ impl Tools {
         }
     }
 
+    /// Tools visible to clients: Flipper tools always, Marauder tools only
+    /// when enabled in config.
+    pub fn visible_defs(&self) -> Vec<ToolDef> {
+        let mut defs = tool_defs();
+        if self.config.marauder.enabled {
+            defs.extend(marauder_tool_defs());
+        }
+        defs
+    }
+
     pub async fn call(&self, name: &str, args: &Value) -> Result<String, String> {
-        let def = tool_defs()
+        let def = all_tool_defs()
             .into_iter()
             .find(|d| d.name == name)
             .ok_or_else(|| format!("unknown tool '{name}'"))?;
 
         safety::check(&self.config.safety, def.risk)?;
+
+        if name.starts_with("marauder_") {
+            if !self.config.marauder.enabled {
+                return Err(
+                    "marauder tools are disabled; set [marauder] enabled = true in the config"
+                        .to_string(),
+                );
+            }
+            let action = marauder_action(name, args).map_err(|e| e.to_string())?;
+            return dispatch!(self, |c| { marauder::run(c, &action).await });
+        }
 
         match name {
             "flipper_info" => dispatch!(self, |c| { info(c).await }),
@@ -363,7 +385,95 @@ fn write_payload(args: &Value) -> Result<Vec<u8>, String> {
     Err("provide either 'text' or 'base64'".to_string())
 }
 
+fn marauder_action(name: &str, args: &Value) -> anyhow::Result<Action> {
+    let duration = arg_u64(args, "duration");
+    Ok(match name {
+        "marauder_commands" => Action::Commands,
+        "marauder_list" => Action::List,
+        "marauder_stations" => Action::Stations,
+        "marauder_ssids" => Action::Ssids,
+        "marauder_stop" => Action::Stop,
+        "marauder_scan" => Action::Scan {
+            duration: duration.unwrap_or(5).clamp(1, 30),
+        },
+        "marauder_sniff" => Action::Sniff {
+            mode: Action::parse_sniff_mode(&req_str(args, "mode").map_err(anyhow_str)?)?,
+            duration: duration.unwrap_or(5).clamp(1, 30),
+        },
+        "marauder_attack" => Action::Attack {
+            mode: Action::parse_attack_mode(&req_str(args, "mode").map_err(anyhow_str)?)?,
+            ap: arg_u64(args, "ap").map(|n| n as u8),
+            ssid: arg_u64(args, "ssid").map(|n| n as u8),
+            duration: duration.unwrap_or(3).clamp(1, 10),
+        },
+        other => anyhow::bail!("unknown marauder tool '{other}'"),
+    })
+}
+
+fn anyhow_str(s: String) -> anyhow::Error {
+    anyhow::anyhow!(s)
+}
+
 // --- tool definitions ----------------------------------------------------
+
+pub fn all_tool_defs() -> Vec<ToolDef> {
+    let mut defs = tool_defs();
+    defs.extend(marauder_tool_defs());
+    defs
+}
+
+pub fn marauder_tool_defs() -> Vec<ToolDef> {
+    vec![
+        ToolDef {
+            name: "marauder_commands",
+            description: "List the commands the connected Marauder firmware supports (no TX).",
+            risk: Risk::Low,
+            schema: json!({"type":"object","properties":{}}),
+        },
+        ToolDef {
+            name: "marauder_list",
+            description: "Read Marauder's current list of discovered access points.",
+            risk: Risk::Low,
+            schema: json!({"type":"object","properties":{}}),
+        },
+        ToolDef {
+            name: "marauder_stations",
+            description: "Read Marauder's current list of discovered stations.",
+            risk: Risk::Low,
+            schema: json!({"type":"object","properties":{}}),
+        },
+        ToolDef {
+            name: "marauder_ssids",
+            description: "Read Marauder's saved Wi-Fi names used for probe tests.",
+            risk: Risk::Low,
+            schema: json!({"type":"object","properties":{}}),
+        },
+        ToolDef {
+            name: "marauder_scan",
+            description: "Passively scan for nearby Wi-Fi access points, then stop (1-30s).",
+            risk: Risk::Low,
+            schema: json!({"type":"object","properties":{"duration":{"type":"integer","description":"seconds, 1-30"}}}),
+        },
+        ToolDef {
+            name: "marauder_sniff",
+            description: "Capture bounded Wi-Fi observations: beacon|probe|deauth|pmkid (1-30s).",
+            risk: Risk::Medium,
+            schema: json!({"type":"object","properties":{"mode":{"type":"string","enum":["beacon","probe","deauth","pmkid"]},"duration":{"type":"integer"}},"required":["mode"]}),
+        },
+        ToolDef {
+            name: "marauder_attack",
+            description: "Run a bounded radio attack: deauth (needs 'ap'), probe (needs 'ssid'), beacon, rickroll (1-10s). Active transmission.",
+            risk: Risk::Critical,
+            schema: json!({"type":"object","properties":{"mode":{"type":"string","enum":["deauth","probe","beacon","rickroll"]},"ap":{"type":"integer","description":"AP index from marauder_list (deauth)"},"ssid":{"type":"integer","description":"SSID index from marauder_ssids (probe)"},"duration":{"type":"integer"}},"required":["mode"]}),
+        },
+        ToolDef {
+            name: "marauder_stop",
+            description: "Stop a scan left running on the Marauder.",
+            risk: Risk::Low,
+            schema: json!({"type":"object","properties":{}}),
+        },
+    ]
+}
 
 pub fn tool_defs() -> Vec<ToolDef> {
     vec![

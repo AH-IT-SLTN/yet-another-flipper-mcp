@@ -9,7 +9,7 @@
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-use crate::tools::{tool_defs, Tools};
+use crate::tools::Tools;
 
 const PROTOCOL_VERSION: &str = "2024-11-05";
 
@@ -33,32 +33,37 @@ pub async fn run(tools: Tools) -> anyhow::Result<()> {
             }
         };
 
-        // Notifications carry no id and get no response.
-        let id = request.get("id").cloned();
-        let method = request.get("method").and_then(|m| m.as_str()).unwrap_or("");
-        let params = request.get("params").cloned().unwrap_or(Value::Null);
-
-        if id.is_none() {
-            // e.g. notifications/initialized — acknowledge by doing nothing.
-            continue;
+        match dispatch_message(&tools, &request).await {
+            Some(response) => {
+                let mut buf = serde_json::to_vec(&response)?;
+                buf.push(b'\n');
+                stdout.write_all(&buf).await?;
+                stdout.flush().await?;
+            }
+            None => {
+                // Notification (no id) — acknowledge by doing nothing.
+            }
         }
-        let id = id.unwrap();
-
-        let response = match method {
-            "initialize" => success(id, initialize_result()),
-            "ping" => success(id, json!({})),
-            "tools/list" => success(id, tools_list()),
-            "tools/call" => handle_call(&tools, id, &params).await,
-            other => error(id, -32601, &format!("method not found: {other}")),
-        };
-
-        let mut buf = serde_json::to_vec(&response)?;
-        buf.push(b'\n');
-        stdout.write_all(&buf).await?;
-        stdout.flush().await?;
     }
 
     Ok(())
+}
+
+/// Handle one JSON-RPC message. Returns `Some(response)` for a request, or
+/// `None` for a notification (no id). Shared by the stdio and HTTP transports.
+pub async fn dispatch_message(tools: &Tools, request: &Value) -> Option<Value> {
+    let id = request.get("id").cloned()?;
+    let method = request.get("method").and_then(|m| m.as_str()).unwrap_or("");
+    let params = request.get("params").cloned().unwrap_or(Value::Null);
+
+    let response = match method {
+        "initialize" => success(id, initialize_result()),
+        "ping" => success(id, json!({})),
+        "tools/list" => success(id, tools_list(tools)),
+        "tools/call" => handle_call(tools, id, &params).await,
+        other => error(id, -32601, &format!("method not found: {other}")),
+    };
+    Some(response)
 }
 
 fn initialize_result() -> Value {
@@ -69,8 +74,9 @@ fn initialize_result() -> Value {
     })
 }
 
-fn tools_list() -> Value {
-    let tools: Vec<Value> = tool_defs()
+fn tools_list(tools: &Tools) -> Value {
+    let tools: Vec<Value> = tools
+        .visible_defs()
         .into_iter()
         .map(|d| {
             json!({

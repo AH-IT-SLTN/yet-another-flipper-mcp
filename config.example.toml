@@ -15,9 +15,20 @@ device = ""
 timeout_secs = 30
 
 [marauder]
-# Enable Marauder bridge tools (needs marauder_bridge.fap on the device).
-# Marauder tools land in a follow-up build; this flag is reserved.
+# Enable Marauder bridge tools (needs marauder_bridge.fap installed at
+# /ext/apps/GPIO/marauder_bridge.fap on the device). When true, the
+# marauder_* tools are advertised. Attack tools are Critical risk and still
+# require allow_critical below.
 enabled = false
+
+# Streamable HTTP transport, used by the `http` subcommand (Open WebUI's
+# Tether "Streamable HTTP" option and other networked MCP clients).
+[http]
+bind = "127.0.0.1:8000"
+# Optional bearer token. When set, requests must send
+# Authorization: Bearer <token>. Keep the bind on loopback or behind a
+# reverse proxy / tunnel for TLS.
+token = ""
 
 # OpenAI-compatible endpoint used ONLY by the server's own generation and
 # vision tools (payload synthesis, device identification). The orchestrating
