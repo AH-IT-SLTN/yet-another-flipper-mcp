@@ -1,0 +1,32 @@
+[package]
+name = "flipper-mcp"
+description = "MCP server for the Flipper Zero (and Marauder) over USB and Bluetooth LE"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "flipper-mcp"
+path = "src/main.rs"
+
+[features]
+default = ["ble"]
+ble = ["dep:flipper-ble"]
+
+[dependencies]
+flipper-core = { workspace = true }
+flipper-usb = { workspace = true }
+flipper-ble = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["io-std", "net"] }
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+clap = { version = "4", features = ["derive", "wrap_help"] }
+base64 = "0.22"
+png = "0.18"
+toml = "0.8"
+dirs = "5"
+axum = "0.7"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
