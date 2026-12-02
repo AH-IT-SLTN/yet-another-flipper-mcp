@@ -38,6 +38,20 @@ cargo build --release
 # binary: target/release/flipper-mcp
 ```
 
+## Releases
+
+Prebuilt binaries for **macOS (Apple Silicon)** and **Linux x86_64** are attached
+to each GitHub release. To cut one, push a tag:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The `release` workflow builds both targets natively and uploads
+`flipper-mcp-<tag>-<target>.tar.gz` (binary + README + licences + example config)
+plus a SHA-256 for each. CI builds and clippy-checks both targets on every PR.
+
 ## Configure
 
 Copy [`config.example.toml`](config.example.toml) to

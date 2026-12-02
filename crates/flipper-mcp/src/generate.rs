@@ -76,7 +76,7 @@ pub fn strip_fences(text: &str) -> String {
     let trimmed = text.trim();
     if let Some(rest) = trimmed.strip_prefix("```") {
         // Drop the opening fence's language tag line and the closing fence.
-        let body = rest.splitn(2, '\n').nth(1).unwrap_or("");
+        let body = rest.split_once('\n').map(|(_, b)| b).unwrap_or("");
         let body = body.strip_suffix("```").unwrap_or(body);
         return body.trim().to_string();
     }
