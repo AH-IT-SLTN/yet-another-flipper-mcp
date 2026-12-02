@@ -5,6 +5,7 @@
 //!   2. `$FLIPPER_MCP_CONFIG`
 //!   3. `~/.config/flipper-mcp/config.toml`
 //!   4. the platform config dir (e.g. ~/Library/Application Support on macOS)
+//!
 //! A missing file is not an error — defaults apply, and environment
 //! variables still override individual fields.
 
@@ -13,7 +14,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Config {
     pub flipper: Flipper,
@@ -93,7 +94,7 @@ pub struct Flipper {
     pub timeout_secs: u64,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Marauder {
     /// Enable the Marauder bridge tools (requires the marauder_bridge.fap).
@@ -112,7 +113,7 @@ pub struct OpenAi {
     pub model: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Safety {
     /// Refuse any tool above Low risk (no writes, transmits, or execution).
@@ -134,12 +135,6 @@ impl Default for Flipper {
     }
 }
 
-impl Default for Marauder {
-    fn default() -> Self {
-        Self { enabled: false }
-    }
-}
-
 impl Default for OpenAi {
     fn default() -> Self {
         Self {
@@ -150,28 +145,6 @@ impl Default for OpenAi {
     }
 }
 
-impl Default for Safety {
-    fn default() -> Self {
-        Self {
-            read_only: false,
-            allow_high: false,
-            allow_critical: false,
-        }
-    }
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            flipper: Flipper::default(),
-            marauder: Marauder::default(),
-            openai: OpenAi::default(),
-            safety: Safety::default(),
-            http: Http::default(),
-            audit: Audit::default(),
-        }
-    }
-}
 
 impl Config {
     /// Load from an explicit path or the default locations, then layer env
