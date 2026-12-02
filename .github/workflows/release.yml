@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14            # Apple Silicon runner
+          - os: macos-latest        # Apple Silicon (arm64)
             target: aarch64-apple-darwin
           - os: ubuntu-latest       # x86_64 Linux
             target: x86_64-unknown-linux-gnu
