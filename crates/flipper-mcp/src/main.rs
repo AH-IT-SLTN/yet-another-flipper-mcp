@@ -1,10 +1,13 @@
 //! flipper-mcp — an MCP server for the Flipper Zero (and Marauder) over USB
 //! and Bluetooth LE, built on the FlipperHero RPC crates.
 
+mod audit;
 mod config;
 mod connect;
+mod generate;
 mod http;
 mod marauder;
+mod openai;
 mod safety;
 mod server;
 mod tools;
@@ -100,6 +103,10 @@ async fn main() -> anyhow::Result<()> {
             println!("read_only   : {}", config.safety.read_only);
             println!("allow_high  : {}", config.safety.allow_high);
             println!("allow_crit  : {}", config.safety.allow_critical);
+            match config.audit.resolved_path() {
+                Some(p) => println!("audit log   : {}", p.display()),
+                None => println!("audit log   : (disabled)"),
+            }
             Ok(())
         }
         Command::Tools => {

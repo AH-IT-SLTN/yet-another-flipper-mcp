@@ -24,9 +24,12 @@ OpenAI-compatible generation layer added on top. See [NOTICE](NOTICE).
 - ✅ USB + Bluetooth LE transports (`transport = auto|usb|ble`)
 - ✅ Risk gate (Low→Critical) with `--read-only` and `allow_high`/`allow_critical`
 - ✅ TOML config with OpenAI-compatible endpoint fields
+- ✅ Generation tools via the OpenAI endpoint: `flipper_generate`
+  (badusb / evil_portal / subghz / infrared / nfc, optional save-to-device) and
+  `identify_device` (image → device ID + attack surface)
+- ✅ Append-only JSONL audit log of every call, with an `audit_tail` tool
 
-Planned next: the generation/vision tools that use the OpenAI endpoint
-(payload synthesis, image→device-ID), and an audit log.
+33 tools in all. This completes the original brief; further work is additive.
 
 ## Build
 
@@ -116,6 +119,24 @@ Set `[marauder] enabled = true` and install the bridge FAP at
 `marauder_*` tools then appear. Attack tools are **Critical** risk and need
 `allow_critical`. Flipper and Marauder share the one USB link — the server
 launches the bridge app over RPC automatically.
+
+## Generation & vision (OpenAI endpoint)
+
+`flipper_generate` turns a description into a payload via the `[openai]`
+endpoint — `kind` is `badusb`, `evil_portal`, `subghz`, `infrared` or `nfc` —
+and optionally writes it to the device with `save_path`. `identify_device`
+sends a local image to the vision endpoint and returns the device ID and its
+likely attack surface. Point `[openai] base_url` at OpenAI, a local model
+(Ollama, LM Studio), or Open WebUI's API; the key is sent only when set, so
+keyless local endpoints work. These are the only tools that call an LLM — your
+MCP client still drives everything else.
+
+## Audit log
+
+Every tool call (allowed, refused, ok, error) appends one JSON line to
+`[audit] path` (default `~/.local/state/flipper-mcp/audit.jsonl`). The
+`audit_tail` tool returns the most recent entries; `flipper-mcp config-check`
+prints the resolved path.
 
 ## Safety model
 

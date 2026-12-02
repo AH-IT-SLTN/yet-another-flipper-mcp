@@ -11,9 +11,12 @@ use flipper_core::screen::FlipperKey;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
+use crate::audit::Audit;
 use crate::config::Config;
 use crate::connect::{ConnectOptions, Link};
+use crate::generate;
 use crate::marauder::{self, Action};
+use crate::openai;
 use crate::safety::{self, Risk};
 
 /// A tool as advertised to MCP clients.
@@ -29,6 +32,7 @@ pub struct ToolDef {
 pub struct Tools {
     config: Arc<Config>,
     link: Arc<Mutex<Option<Link>>>,
+    audit: Audit,
 }
 
 /// Open the link if needed, run `$body` against the connected `Client` (bound
@@ -62,9 +66,11 @@ macro_rules! dispatch {
 
 impl Tools {
     pub fn new(config: Config) -> Self {
+        let audit = Audit::new(config.audit.resolved_path());
         Self {
             config: Arc::new(config),
             link: Arc::new(Mutex::new(None)),
+            audit,
         }
     }
 
@@ -83,9 +89,22 @@ impl Tools {
             .into_iter()
             .find(|d| d.name == name)
             .ok_or_else(|| format!("unknown tool '{name}'"))?;
+        let risk = def.risk.label();
 
-        safety::check(&self.config.safety, def.risk)?;
+        if let Err(refusal) = safety::check(&self.config.safety, def.risk) {
+            self.audit.record(name, risk, "refused", &refusal, args);
+            return Err(refusal);
+        }
 
+        let result = self.call_inner(name, args).await;
+        match &result {
+            Ok(_) => self.audit.record(name, risk, "ok", "", args),
+            Err(e) => self.audit.record(name, risk, "error", e, args),
+        }
+        result
+    }
+
+    async fn call_inner(&self, name: &str, args: &Value) -> Result<String, String> {
         if name.starts_with("marauder_") {
             if !self.config.marauder.enabled {
                 return Err(
@@ -227,8 +246,66 @@ impl Tools {
                     Ok(resp)
                 })
             }
+            "flipper_generate" => {
+                let kind = generate::Kind::parse(&req_str(args, "kind")?)
+                    .map_err(|e| e.to_string())?;
+                let prompt = req_str(args, "prompt")?;
+                let save = arg_str(args, "save_path");
+                let raw = openai::chat(&self.config.openai, kind.system_prompt(), &prompt, None)
+                    .await
+                    .map_err(|e| format!("{e:#}"))?;
+                let content = generate::strip_fences(&raw);
+                match save {
+                    Some(mut path) => {
+                        if std::path::Path::new(&path).extension().is_none() {
+                            path = format!("{path}.{}", kind.extension());
+                        }
+                        let data = content.clone().into_bytes();
+                        let note = dispatch!(self, |c| {
+                            c.write(&path, &data).await?;
+                            Ok(format!("saved {} bytes to {path}", data.len()))
+                        })?;
+                        Ok(format!("{note}\n\n{content}"))
+                    }
+                    None => Ok(content),
+                }
+            }
+            "identify_device" => {
+                let image_path = req_str(args, "image_path")?;
+                let bytes = std::fs::read(&image_path)
+                    .map_err(|e| format!("reading {image_path}: {e}"))?;
+                let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+                let mime = mime_for_path(&image_path);
+                let system = "You are a hardware security analyst. Identify the device in the \
+                    image (make/model/type) and summarise its likely attack surface: relevant \
+                    RF/NFC/RFID/IR protocols and how a Flipper Zero or Marauder might interact \
+                    with it. Be concise and note uncertainty.";
+                let text = openai::chat(
+                    &self.config.openai,
+                    system,
+                    "Identify this device and its attack surface.",
+                    Some((mime, b64)),
+                )
+                .await
+                .map_err(|e| format!("{e:#}"))?;
+                Ok(text)
+            }
+            "audit_tail" => {
+                let limit = arg_u64(args, "limit").unwrap_or(20) as usize;
+                let entries = self.audit.tail(limit).map_err(|e| e.to_string())?;
+                Ok(serde_json::to_string_pretty(&entries).unwrap_or_else(|_| "[]".to_string()))
+            }
             other => Err(format!("tool '{other}' is listed but not wired up")),
         }
+    }
+}
+
+fn mime_for_path(path: &str) -> &'static str {
+    match path.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        _ => "image/png",
     }
 }
 
@@ -608,6 +685,24 @@ pub fn tool_defs() -> Vec<ToolDef> {
             description: "Send a raw protobuf RPC request as JSON (full device surface).",
             risk: Risk::High,
             schema: json!({"type":"object","properties":{"request":{"type":"string","description":"JSON protobuf Main message"}},"required":["request"]}),
+        },
+        ToolDef {
+            name: "flipper_generate",
+            description: "Generate a payload from a description via the configured OpenAI endpoint: kind = badusb|evil_portal|subghz|infrared|nfc. Optionally save_path to write it to the device.",
+            risk: Risk::Medium,
+            schema: json!({"type":"object","properties":{"kind":{"type":"string","enum":["badusb","evil_portal","subghz","infrared","nfc"]},"prompt":{"type":"string"},"save_path":{"type":"string","description":"optional device path to write the result to"}},"required":["kind","prompt"]}),
+        },
+        ToolDef {
+            name: "identify_device",
+            description: "Analyse a local image via the configured OpenAI vision endpoint: identify the device and its likely attack surface.",
+            risk: Risk::Low,
+            schema: json!({"type":"object","properties":{"image_path":{"type":"string","description":"local image file path"}},"required":["image_path"]}),
+        },
+        ToolDef {
+            name: "audit_tail",
+            description: "Return the most recent audit-log entries (tool calls, allowed/refused, ok/error).",
+            risk: Risk::Low,
+            schema: json!({"type":"object","properties":{"limit":{"type":"integer","description":"default 20"}}}),
         },
     ]
 }

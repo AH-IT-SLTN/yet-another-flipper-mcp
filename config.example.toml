@@ -47,3 +47,9 @@ read_only = false
 allow_high = false
 # Allow Critical-risk tools (brute-force, destructive).
 allow_critical = false
+
+# Append-only JSONL audit log of every tool call (allowed, refused, ok, error).
+[audit]
+enabled = true
+# Empty = ~/.local/state/flipper-mcp/audit.jsonl
+path = ""

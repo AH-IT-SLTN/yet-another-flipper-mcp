@@ -21,6 +21,43 @@ pub struct Config {
     pub openai: OpenAi,
     pub safety: Safety,
     pub http: Http,
+    pub audit: Audit,
+}
+
+/// Append-only audit log of every tool call (allowed, refused, ok or error).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct Audit {
+    pub enabled: bool,
+    /// JSONL file path. Empty = ~/.local/state/flipper-mcp/audit.jsonl.
+    pub path: String,
+}
+
+impl Default for Audit {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            path: String::new(),
+        }
+    }
+}
+
+impl Audit {
+    /// The resolved log path, or None when disabled or unresolvable.
+    pub fn resolved_path(&self) -> Option<PathBuf> {
+        if !self.enabled {
+            return None;
+        }
+        if !self.path.trim().is_empty() {
+            return Some(PathBuf::from(&self.path));
+        }
+        dirs::home_dir().map(|h| {
+            h.join(".local")
+                .join("state")
+                .join("flipper-mcp")
+                .join("audit.jsonl")
+        })
+    }
 }
 
 /// Streamable HTTP transport (for Open WebUI's Tether HTTP option and other
@@ -131,6 +168,7 @@ impl Default for Config {
             openai: OpenAi::default(),
             safety: Safety::default(),
             http: Http::default(),
+            audit: Audit::default(),
         }
     }
 }
